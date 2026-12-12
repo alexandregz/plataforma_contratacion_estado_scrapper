@@ -2,6 +2,7 @@
 import { test, expect, beforeAll, afterAll } from 'bun:test';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
+import { Database } from 'bun:sqlite';
 
 const {
   loadDB,
@@ -127,4 +128,24 @@ test('getExpedientesNonNotificados: táboa inexistente devolve [] sen petar (reg
   // Reproduce o fallo real: Pleno_contratos_menores nunca se crea porque o Pleno non publica contratos menores.
   // Antes do fix isto lanzaba SQLiteError: no such table e tiraba abaixo o correo único enteiro.
   expect(getExpedientesNonNotificados('Pleno_contratos_menores')).toEqual([]);
+});
+
+test('insertIntoTable: só normaliza importes, non estraga nomes de ficheiro', () => {
+  const TABOA_FILES = 'test_files_nomes';
+  createTable(TABOA_FILES, ['filename', 'Expediente', 'tipo']);
+  insertIntoTable(TABOA_FILES, ['filename', 'Expediente', 'tipo'], ['CM_2026_075_cjvxql.pdf', 'CM_2026_075', 'documento pdf', 'http://url/x']);
+
+  const db = new Database(tmpDbFile);
+  const g = db.query(`SELECT filename, tipo FROM ${TABOA_FILES}`).get();
+
+  // o punto do nome de ficheiro consérvase (antes quedaba "...cjvxqlpdf")
+  expect(g.filename).toBe('CM_2026_075_cjvxql.pdf');
+  expect(g.tipo).toBe('documento pdf');
+
+  // os importes séguense normalizando
+  const TABOA_IMPORTES = 'test_importes_nomes';
+  createTable(TABOA_IMPORTES, ['Expediente', 'Importe']);
+  insertIntoTable(TABOA_IMPORTES, ['Expediente', 'Importe'], ['EXP-9', '10.400,00', 'http://url/y']);
+  expect(db.query(`SELECT Importe FROM ${TABOA_IMPORTES}`).get().Importe).toBe('10400,00');
+  db.close();
 });
